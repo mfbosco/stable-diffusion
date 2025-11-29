@@ -187,6 +187,45 @@ def main():
     dataset["train"] = train_data.select(range(top_rows))
     print(dataset["train"])
 
+    # ✅ MODIFICAR: Selecionar samples_per_class imagens de cada classe
+    # baseado no nome do arquivo (formato: XXXX_YYYY.png)
+    samples_per_class = 4
+
+    print(f"\n🔍 Dataset original: {len(train_data)} imagens")
+
+    # Extrair classe do nome do arquivo
+    from collections import defaultdict
+    from pathlib import Path
+
+    class_indices = defaultdict(list)
+
+    for idx in range(len(train_data)):
+        # Pegar o caminho da imagem
+        img_path = train_data[idx]['image'].filename
+
+        # Extrair nome do arquivo (ex: "0001_0002.png")
+        filename = Path(img_path).name
+
+        # Extrair classe (primeiros 4 dígitos antes do "_")
+        class_id = filename.split('_')[0]
+
+        # Adicionar até samples_per_class por classe
+        if len(class_indices[class_id]) < samples_per_class:
+            class_indices[class_id].append(idx)
+
+    # Flatten para lista única e ordenar
+    selected_indices = []
+    for class_id in sorted(class_indices.keys()):
+        selected_indices.extend(class_indices[class_id])
+        print(f"  Classe {class_id}: {len(class_indices[class_id])} imagens")
+
+    # Aplicar seleção
+    dataset["train"] = train_data.select(selected_indices)
+
+    print(f"\n✓ Dataset filtrado: {len(dataset['train'])} imagens")
+    print(f"  ({samples_per_class} imagens × {len(class_indices)} classes)")
+    print(dataset["train"])
+
     # Preprocessing
     dataset_columns = list(dataset["train"].features.keys())
 
