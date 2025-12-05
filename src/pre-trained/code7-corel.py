@@ -21,11 +21,11 @@ from datetime import datetime
 import os
 import gc
 
-lora_name = "lora_sd15_rank4_r128_20251126-095953.safetensors"
+lora_name = "lora_sd15_rank4_r128_20251130-224823.safetensors"
 lora_dir = "./models/corel_lora"
 
 # Configuration
-NUM_IMAGES = 4
+NUM_IMAGES = 6
 WIDTH = 128
 HEIGHT = 128
 SEED = 12

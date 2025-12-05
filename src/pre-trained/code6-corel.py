@@ -68,7 +68,7 @@ def main():
     random_flip = True
     train_batch_size = 1
     gradient_accumulation_steps = 2 # testando com 2 (antes era 4)
-    num_train_epochs = 100 # testando para 100 epocas
+    num_train_epochs = 200 # testando para 100 epocas
     lr_scheduler_name = "constant"
     max_grad_norm = 1.0
 
@@ -182,10 +182,47 @@ def main():
             "imagefolder"
             , data_dir = train_data_dir
         )
-
+ 
     train_data = dataset["train"]
-    dataset["train"] = train_data.select(range(top_rows))
-    print(dataset["train"])
+
+    # ✅ MODIFICAR: Selecionar samples_per_class imagens de cada classe
+    # baseado no nome do arquivo (formato: XXXX_YYYY.png)
+    samples_per_class = 4
+
+    print(f"\n🔍 Dataset original: {len(train_data)} imagens")
+
+    # Extrair classe do nome do arquivo
+    from collections import defaultdict
+    from pathlib import Path
+
+    class_indices = defaultdict(list)
+
+    for idx in range(len(train_data)):
+        # Pegar o caminho da imagem
+        img_path = train_data[idx]['image'].filename
+
+        # Extrair nome do arquivo (ex: "0001_0002.png")
+        filename = Path(img_path).name
+
+        # Extrair classe (primeiros 4 dígitos antes do "_")
+        class_id = filename.split('_')[0]
+
+        # Adicionar até samples_per_class por classe
+        if len(class_indices[class_id]) < samples_per_class:
+            class_indices[class_id].append(idx)
+
+    # Flatten para lista única e ordenar
+    selected_indices = []
+    for class_id in sorted(class_indices.keys()):
+        selected_indices.extend(class_indices[class_id])
+        print(f"  Classe {class_id}: {len(class_indices[class_id])} imagens")
+
+    # Aplicar seleção
+    dataset["train"] = train_data.select(selected_indices)
+
+    # train_data = dataset["train"]
+    # dataset["train"] = train_data.select(range(top_rows))
+    # print(dataset["train"])
 
     # Preprocessing
     dataset_columns = list(dataset["train"].features.keys())
