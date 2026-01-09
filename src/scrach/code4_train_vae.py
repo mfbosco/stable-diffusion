@@ -113,7 +113,7 @@ class SimpleDataset(Dataset):
 
         self.transform = transforms.Compose([
             transforms.Resize((image_size, image_size)), ## alterando para imagens quadradas (corel)
-            transforms.CenterCrop(image_size),
+            #transforms.CenterCrop(image_size),
             transforms.RandomHorizontalFlip(p=0.5),
             transforms.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1),
             transforms.ToTensor(),
@@ -342,7 +342,7 @@ def train_epoch(model, dataloader, optimizer, config, epoch, kl_history):
 
         recon, mu, logvar = model(data)
         loss, recon_loss, kl_div, perceptual = vae_loss(
-            recon, data, mu, logvar, model, beta=current_beta
+            recon, data, mu, logvar, model, beta=current_beta ### teste
         )
 
         loss.backward()

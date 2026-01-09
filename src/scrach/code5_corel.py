@@ -559,8 +559,8 @@ class ImageDataset(Dataset):
 def train_latent_diffusion(
     vae_checkpoint_path,
     image_dir,
-    output_dir='.models/corel_diffusion', # alterado para corel
-    num_epochs=500,
+    output_dir='models/corel_diffusion', # alterado para corel
+    num_epochs=5,
     batch_size=16,
     grad_accumulation_steps=1,
     learning_rate=1e-4,
@@ -737,26 +737,35 @@ def train_latent_diffusion(
             batch = batch.to(device, non_blocking=(True if device.type == 'cuda' else False))
             batch_size_actual = batch.shape[0]
 
+            # ✅ CRITICAL: Encode images to latent space using VAE
+            with torch.no_grad():
+                mu, logvar = vae_encoder(batch)
+                # Use reparameterization trick
+                std = torch.exp(0.5 * logvar)
+                eps = torch.randn_like(std)
+                latents = mu + eps * std  # Shape: [batch_size, latent_dim]
+
             # Sample timesteps
             t = torch.randint(0, schedule.timesteps, (batch_size_actual,), device=device).long()
 
             # Forward diffusion
-            noise = torch.randn_like(batch)
-            sqrt_alpha_t = extract(schedule.sqrt_alphas_cumprod, t, batch.shape)
-            sqrt_one_minus_alpha_t = extract(schedule.sqrt_one_minus_alphas_cumprod, t, batch.shape)
-            noisy_batch = sqrt_alpha_t * batch + sqrt_one_minus_alpha_t * noise
-
+            noise = torch.randn_like(latents)
+            sqrt_alpha_t = extract(schedule.sqrt_alphas_cumprod, t, latents.shape)
+            sqrt_one_minus_alpha_t = extract(schedule.sqrt_one_minus_alphas_cumprod, t, latents.shape)
+            noisy_latents = sqrt_alpha_t * latents + sqrt_one_minus_alpha_t * noise
+        
             # ✅ FORWARD PASS - MPS COMPATIBLE
             if use_mixed_precision and scaler is not None:
+                print(f"Using mixed precision with scaler: {scaler}")
                 # CUDA path with mixed precision
                 with autocast():
-                    predicted_noise = model(noisy_batch, t)
+                    predicted_noise = model(noisy_latents, t)
                     loss = F.mse_loss(predicted_noise, noise)
                     loss = loss / grad_accumulation_steps
                 scaler.scale(loss).backward()
             else:
                 # MPS/CPU path (standard precision)
-                predicted_noise = model(noisy_batch, t)
+                predicted_noise = model(noisy_latents, t)
                 loss = F.mse_loss(predicted_noise, noise)
                 loss = loss / grad_accumulation_steps
                 loss.backward()
@@ -861,6 +870,14 @@ def train_latent_diffusion(
                 latent_dim=latent_dim,
                 num_images=4
             )
+            
+            # ✅ NEW: Visualize denoising process
+            print(f"Generating denoising visualization...")
+            visualize_denoising_process(
+                model, vae_encoder, vae_decoder, dataloader, schedule,
+                epoch + 1, output_dir, device, num_images=4
+            )
+            
             if ema:
                 ema.restore()
 
@@ -942,6 +959,86 @@ def generate_samples(model, vae_decoder, schedule, device, save_path, latent_dim
     plt.savefig(save_path, bbox_inches='tight', dpi=150)
     plt.close()
     print(f"Saved samples to {save_path}")
+
+def visualize_denoising_process(model, vae_encoder, vae_decoder, dataloader, schedule, epoch, output_dir, device, num_images=4):
+    """Visualize the denoising process on real images."""
+    model.eval()
+    
+    # Get real images
+    real_images = next(iter(dataloader))[:num_images].to(device)
+    
+    # Encode to latent space
+    mu, logvar = vae_encoder(real_images)
+    std = torch.exp(0.5 * logvar)
+    eps = torch.randn_like(std)
+    real_latents = mu + eps * std
+    
+    # Add noise at different timesteps
+    timesteps_to_show = [0, 250, 500, 750, 999]
+    
+    fig, axes = plt.subplots(num_images, len(timesteps_to_show) + 2, figsize=(20, num_images * 3))
+    
+    for img_idx in range(num_images):
+        # Show original image
+        orig_img = (real_images[img_idx].cpu() + 1) / 2  # Denormalize
+        orig_img = torch.clamp(orig_img, 0, 1)
+        axes[img_idx, 0].imshow(orig_img.permute(1, 2, 0))
+        axes[img_idx, 0].set_title('Original')
+        axes[img_idx, 0].axis('off')
+        
+        # Show noisy versions at different timesteps
+        for col_idx, t_val in enumerate(timesteps_to_show):
+            t = torch.tensor([t_val], device=device, dtype=torch.long)
+            
+            # Add noise
+            noise = torch.randn_like(real_latents[img_idx:img_idx+1])
+            sqrt_alpha_t = extract(schedule.sqrt_alphas_cumprod, t, real_latents[img_idx:img_idx+1].shape)
+            sqrt_one_minus_alpha_t = extract(schedule.sqrt_one_minus_alphas_cumprod, t, real_latents[img_idx:img_idx+1].shape)
+            noisy_latent = sqrt_alpha_t * real_latents[img_idx:img_idx+1] + sqrt_one_minus_alpha_t * noise
+            
+            # Decode to image
+            decoded = vae_decoder(noisy_latent)
+            decoded = (decoded[0].cpu() + 1) / 2
+            decoded = torch.clamp(decoded, 0, 1)
+            
+            axes[img_idx, col_idx + 1].imshow(decoded.permute(1, 2, 0))
+            axes[img_idx, col_idx + 1].set_title(f't={t_val}')
+            axes[img_idx, col_idx + 1].axis('off')
+        
+        # Show fully generated (from pure noise)
+        z = torch.randn(1, real_latents.shape[1], device=device)
+        for t_sample in reversed(range(schedule.timesteps)):
+            t_batch = torch.full((1,), t_sample, device=device, dtype=torch.long)
+            predicted_noise = model(z, t_batch)
+            
+            alpha_t = extract(schedule.alphas, t_batch, z.shape)
+            beta_t = extract(schedule.betas, t_batch, z.shape)
+            sqrt_recip_alpha_t = torch.sqrt(1.0 / alpha_t)
+            sqrt_one_minus_alpha_cumprod_t = extract(schedule.sqrt_one_minus_alphas_cumprod, t_batch, z.shape)
+            
+            posterior_mean = sqrt_recip_alpha_t * (z - beta_t / sqrt_one_minus_alpha_cumprod_t * predicted_noise)
+            
+            if t_sample > 0:
+                noise_sample = torch.randn_like(z)
+                posterior_variance_t = extract(schedule.posterior_variance, t_batch, z.shape)
+                z = posterior_mean + torch.sqrt(posterior_variance_t) * noise_sample
+            else:
+                z = posterior_mean
+        
+        generated = vae_decoder(z)
+        generated = (generated[0].cpu() + 1) / 2
+        generated = torch.clamp(generated, 0, 1)
+        
+        axes[img_idx, -1].imshow(generated.permute(1, 2, 0))
+        axes[img_idx, -1].set_title('Generated')
+        axes[img_idx, -1].axis('off')
+    
+    plt.tight_layout()
+    viz_dir = Path(output_dir) / 'denoising_process'
+    viz_dir.mkdir(exist_ok=True, parents=True)
+    plt.savefig(viz_dir / f'denoising_epoch_{epoch}.png', dpi=150, bbox_inches='tight')
+    plt.close()
+    print(f"Saved denoising visualization to {viz_dir / f'denoising_epoch_{epoch}.png'}")
 
 
 # ============================================================================
