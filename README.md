@@ -189,8 +189,8 @@ Para mais detalhes, consulte o relatório final: [`referencias/projeto_final.pdf
 
 ## 👥 Autores
 
-- **Maria Bosco** - [@mabosco](https://github.com/mabosco)
-- **Gabriel** - [@GabrielCFreitas](https://github.com/GabrielCFreitas)
+- **Maria Fernanda Bosco** - [@mfbosco](https://github.com/mfbosco)
+- **Gabriel Carvalho Freitas** - [@GabrielCFreitas](https://github.com/GabrielCFreitas)
 
 ---
 
