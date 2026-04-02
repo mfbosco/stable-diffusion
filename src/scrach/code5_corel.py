@@ -124,11 +124,11 @@ class Encoder(nn.Module):
         self.fc_logvar = nn.Linear(flatten_dim, config.latent_dim)
 
     def forward(self, x):
-        h = self.encoder(x)
-        h = h.view(h.size(0), -1)
-        mu = self.fc_mu(h)
-        logvar = self.fc_logvar(h)
-        logvar = torch.clamp(logvar, min=-10, max=2)
+        h = self.encoder(x)         # [B, 512, 8, 8]
+        h = h.view(h.size(0), -1)   # [B, 32768] ← Flatten
+        mu = self.fc_mu(h)          # [B, 128]
+        logvar = self.fc_logvar(h)  # [B, 128]
+        logvar = torch.clamp(logvar, min=-10, max=2)   # ✅ IMPORTANTE!: limitar logvar (se muito grande, explode, se muito pequeno, colapsa)
         return mu, logvar
 
 
